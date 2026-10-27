@@ -321,6 +321,12 @@ def test_shared_location_line():
     assert location_header(SimpleNamespace(location=shared_location_line(traces))) == (
         "\nLocation: Country FR / Datacenter PA99 / Datahall 2 / Room 1 / Rack A12"
     )
+    # The titles of the graphs give the rack in bold, the text reports as is
+    args = SimpleNamespace(
+        location=shared_location_line(traces), location_title=shared_location_line(traces, emphasis=True)
+    )
+    assert location_header(args).endswith(" / $\\bf{Rack\\ A12}$")
+    assert location_header(args, emphasis=False).endswith(" / Rack A12")
     assert own_location(traces[1], shared_location(traces)) == Location(["24"], "/", ["Position"])
 
 

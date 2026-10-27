@@ -586,7 +586,7 @@ def _render_traces_comparison(
     sep = "  ".join("-" * widths[h] for h in headers)
 
     lines = [
-        f"Traces comparison (scaling){scope_title}{context_header(args)}{location_header(args)}{cdu_header(args)}",
+        f"Traces comparison (scaling){scope_title}{context_header(args)}{location_header(args, emphasis=False)}{cdu_header(args)}",
         args.title,
         "",
         f"Reference : {ref_name}",

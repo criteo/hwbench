@@ -24,10 +24,13 @@ def context_header(args) -> str:
     return f"\n{args.context}" if getattr(args, "context", None) else ""
 
 
-def location_header(args) -> str:
+def location_header(args, emphasis: bool = True) -> str:
     """The line of the location shared by the servers, under the line of the contexts of a header
-    of several servers, or nothing: a header of a single server gives its location under its serial."""
-    return f"\n{args.location}" if getattr(args, "location", None) else ""
+    of several servers, or nothing: a header of a single server gives its location under its serial.
+    The titles of the graphs give its narrowest place in bold, the text reports with <emphasis> False
+    as is."""
+    location = (emphasis and getattr(args, "location_title", None)) or getattr(args, "location", None)
+    return f"\n{location}" if location else ""
 
 
 def cdu_header(args) -> str:
@@ -74,3 +77,18 @@ def progress(step: str, done: int, total: int, unit: str) -> None:
         print(f"\r\033[K{step} [{bar}] {done}/{total} {unit}{eta}", end="\n" if done == total else "\r", flush=True)
     elif done % 10 == 0 or done == total:
         print(f"{step}: {done}/{total} {unit}{eta}")
+
+
+# The characters the mathtext of matplotlib needs escaped to draw them in bold, and the ones it draws only
+# within \text, not in bold: as is, they would be commands, accents, a prime, or not parsed
+MATHTEXT_ESCAPED = set("_$%{} ")
+MATHTEXT_TEXT = set("\"#'\\^`~")
+
+
+def bold(text: str) -> str:
+    """A text drawn in bold in a title, through the mathtext of matplotlib: a title has a single weight."""
+    escaped = "".join(
+        f"\\{char}" if char in MATHTEXT_ESCAPED else f"\\text{{\\{char}}}" if char in MATHTEXT_TEXT else char
+        for char in text
+    )
+    return f"$\\bf{{{escaped}}}$"
