@@ -327,20 +327,23 @@ by_group/Country_FR/Datacenter_PA99/Datahall_2/Room_1/Rack_A13/   the two server
 
 hwgraph prints the groups as a tree, each under the narrowest group holding it, with its number
 of servers, the servers themselves being listed under it with `--verbose`. The graphs of a
-group add up the same benchmarks of its servers, so every trace must have the benchmarks of
-the first one of the group, with the same settings, and the `BMC.Server` and `CPU.package`
-metrics. A group that does not is not rendered, the other groups are:
+group add up the benchmarks every server of the group ran, so every trace must come from the
+job file of the first one of the group, as for the [scaling](hwgraph-scaling.md), and have the
+`BMC.Server` and `CPU.package` metrics. The job file may expand differently from a machine to
+another, like the workers of `stressor_range=auto` on servers of different processors: only
+the benchmarks they all ran are rendered. A group that does not meet these conditions is not
+rendered, the other groups are:
 
 ```
 auto-group: 3 places shared by several traces, in by_group/:
   Country_FR/Datacenter_PA99/Datahall_2/Room_1     4 servers
-    Rack_A12                                       2 servers, not rendered, server-2 does not have the benchmarks of server-1
+    Rack_A12                                       2 servers, not rendered, server-2 does not have the job file of server-1
     Rack_A13                                       2 servers
 ```
 
-The other reasons are `<trace> has no '<metric>' metric in <benchmark>`, and the first line of
-`Setting <benchmark>/<setting> does not match between <trace_filename> and <trace_filename>`.
-As with `--same-group`, nothing tells whether the servers ran the benchmarks at the same time.
+The other reasons are `no benchmark ran by every server` and `<trace> has no '<metric>' metric
+in <benchmark>`. As with `--same-group`, nothing tells whether the servers ran the benchmarks
+at the same time.
 
 ## Rack view
 A place of `--auto-group` holding its servers right at their last place, the place right above their
@@ -359,7 +362,8 @@ auto-group: 2 places shared by several traces, in by_group/:
 | the position, the last place of a location | a number, after `U` for a 19" rack or `OU` for an OCP one, in upper or lower case: `23`, `U23`, `OU23` |
 | a position that is not a number | no rack view: `Rack_A12    3 servers, rack view not rendered, positions not numbers: 'A', 'B'` |
 | a place holding servers several levels lower, like a room | no rack view, only the one of each of its racks |
-| a group not rendered, like servers without the same benchmarks | its rack view is rendered all the same, on the benchmarks all its servers have |
+| servers not having run the same job file | no rack view, which would put other benchmarks side by side under the same name: `Rack_A12    2 servers, not rendered, server-2 does not have the job file of server-1, rack view skipped` |
+| a group not rendered for another reason, like a metric missing | its rack view is rendered all the same, on the benchmarks all its servers have |
 | the positions | from the first one of the rack to the highest server, the empty ones in gray |
 
 ### Height of the servers

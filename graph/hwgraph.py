@@ -22,7 +22,14 @@ from hwbench.bench.monitoring_structs import (
 )
 
 try:
-    from graph.auto_group import GROUP_DIRECTORY, LocationGroup, group_problem, location_groups
+    from graph.auto_group import (
+        GROUP_DIRECTORY,
+        LocationGroup,
+        group_benches,
+        group_problem,
+        job_file_problem,
+        location_groups,
+    )
     from graph.auto_traces import AUTO_TRACES_FILE, find_auto_traces, print_contexts
     from graph.cdu import graph_cdu
     from graph.chassis import graph_chassis
@@ -224,12 +231,13 @@ def _collect_auto_group_tasks(args, output_dir):
     for group in groups:
         group_dir = output_dir.joinpath(GROUP_DIRECTORY, *group.directories())
         trace_indexes = [args.traces.index(trace) for trace in group.traces]
-        # A rack, the place right above the positions of its servers, also renders its rack view
+        # A rack, the place right above the positions of its servers, also renders its rack view, of servers
+        # having run the same job file
         positions, rack_problem = rack_positions(group.location.path, group.traces)
-        notes = [rack_problem] if rack_problem else ["rack view"] if positions else []
-        if positions:
-            benches = set.intersection(*(set(trace.bench_list()) for trace in group.traces))
-            for bench_name in sorted(benches):
+        mismatch = job_file_problem(group)
+        notes = [rack_problem] if rack_problem else [f"rack view{' skipped' * bool(mismatch)}"] if positions else []
+        if positions and not mismatch:
+            for bench_name in group_benches(group):
                 tasks.append((_task_rack, bench_name, str(group_dir), trace_indexes, group.location, positions))
         problem = group_problem(group)
         if problem:
@@ -237,7 +245,8 @@ def _collect_auto_group_tasks(args, output_dir):
         rendered[group.name()] = ", ".join(notes)
         if problem:
             continue
-        for bench_name in sorted(group.traces[0].bench_list()):
+        # The graphs of a group add up the samples of its servers: only the jobs they all ran
+        for bench_name in group_benches(group, skipped=False):
             tasks.append((_task_group, bench_name, str(group_dir), trace_indexes, group.location))
     print(f"auto-group: {len(groups)} places shared by several traces, in {GROUP_DIRECTORY}/:")
     print("\n".join(auto_group_tree(groups, rendered, args.verbose)))
