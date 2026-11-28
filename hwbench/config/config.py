@@ -169,16 +169,16 @@ class Config:
                 h.fatal(f"NUMA domain {domain} does not exists")
             return core_list
 
+        # The list each-core walks, read on the first core<x> value for all the others
+        physical_cores: list[list[int]] = []
+
         def get_physical_cores(core):
-            """Return the cores list for a particular physical core"""
-            if int(core) > self.hardware.get_cpu().get_physical_cores_count():
+            """Return the cores list for a particular physical core, numbered as each-core lists them"""
+            if not physical_cores:
+                physical_cores.extend(config_helpers.physical_cores(self.hardware))
+            if int(core) >= len(physical_cores):
                 h.fatal(f"CPU: Physical core {core} does not exists")
-
-            core_list = self.hardware.get_cpu().get_peer_siblings(int(core))
-
-            if not core_list:
-                h.fatal(f"Unable to find siblings for cpu core {core}")
-            return core_list
+            return physical_cores[int(core)]
 
         sc = self.get_directive(section_name, "selected_cpus")
 

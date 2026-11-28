@@ -21,11 +21,14 @@ def groups(cpu_lists: list[list[int]]) -> str:
     return " ".join(",".join(str(cpu) for cpu in sorted(cpus)) for cpus in non_empty)
 
 
+def physical_cores(hardware: env_hw.BaseHardware) -> list[list[int]]:
+    """Return the logical cores of each physical core, sockets in order, as core<x> and each-core number them."""
+    return [cores for socket_cores in hardware.get_cpu().get_cores_by_socket().values() for cores in socket_cores]
+
+
 def each_core(hardware: env_hw.BaseHardware) -> str:
     """Return one group per physical core, with all its logical cores."""
-    return groups(
-        [cores for physical_cores in hardware.get_cpu().get_cores_by_socket().values() for cores in physical_cores]
-    )
+    return groups(physical_cores(hardware))
 
 
 def each_numa(hardware: env_hw.BaseHardware) -> str:
