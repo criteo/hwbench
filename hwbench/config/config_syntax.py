@@ -55,6 +55,9 @@ def validate_engine_module_parameter(config, section_name, value) -> str:
     engine_module_name = config.get_engine_module(section_name)
     assert engine.module_exists(engine_module_name)
     engine_module = engine.get_module(engine_module_name)
+    # An empty item is reported here, naming the engine, before parse_range() refuses it without
+    if h.has_empty_item(value):
+        return f"Engine {engine.get_name()}: empty module parameter in '{value}'"
     for emp in config.parse_range(value):
         if emp not in engine_module.get_module_parameters(special_keywords=True):
             return f"Engine {engine.get_name()}: {emp} module parameter does not exists"
