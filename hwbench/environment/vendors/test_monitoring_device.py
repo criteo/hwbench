@@ -247,6 +247,10 @@ def test_retry_delays_inherited():
             "[pdu]\nretry_delay=5-10 20\n",
             "PDU pdu: retry_delay must be a number of seconds, or a range of them like 5-30, got '5-10 20'",
         ),
+        (
+            "[monitoring]\nretry_delay=5-30,\n",
+            "monitoring: retry_delay must be a number of seconds, or a range of them like 5-30, got '5-30,'",
+        ),
     ],
 )
 def test_retry_settings_errors(caplog, text, error):

@@ -123,7 +123,8 @@ def retry_delays(config, device: str, section: str | None) -> list[int]:
     if not value:
         value = config.get(MONITORING_SECTION, "retry_delay", fallback="") or DEFAULT_RETRY_DELAY
         where = MONITORING_SECTION
-    delays = h.parse_range(value)
+    # An empty item is refused below, naming the device, before parse_range() refuses it without
+    delays = [] if h.has_empty_item(value) else h.parse_range(value)
     if not delays or not all(isinstance(delay, int) for delay in delays):
         h.fatal(f"{where}: retry_delay must be a number of seconds, or a range of them like 5-30, got {value!r}")
     return delays
