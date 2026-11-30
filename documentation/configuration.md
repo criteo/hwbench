@@ -212,7 +212,7 @@ Which logical CPUs will be used for the benchmarks of this job, hence the pinnin
 | Value | Effect |
 |---|---|
 | `<x>`, `<x>-<y>`, `<x>,<y>` | logical CPUs, as the kernel numbers them: `12`, `0-7`, `0,2,4`; `<x>` must not exceed `<y>` |
-| `core<x>` | a **physical** core, with all its logical CPUs: `core0`, `core0-7`, `core0,2` |
+| `core<x>` | the x-th **physical** core as the operating system enumerates them — sockets in order, then the core numbers `lscpu` gives within each socket — with all its logical CPUs: `core0`, `core0-7`, `core0,2`. It is not the core holding the logical CPU x. `core0` to `core<N-1>` on N physical cores, in the same order as `each-core` and the [`--dry-run`](cpu-selection.md#previewing-a-job-file---dry-run) map |
 | `numa<x>` | a NUMA domain: `numa0`, `numa0-3`, `numa0,1` |
 | `quadrant<x>` | a quadrant, the NUMA domains sharing the same memory controllers: `quadrant0`, `quadrant0-3` |
 | `each-core` | every physical core, **one group each** |
@@ -232,6 +232,11 @@ Which logical CPUs will be used for the benchmarks of this job, hence the pinnin
   detected on the target machine, and the `each-*` helpers write `core0 core1 … coreN` for you,
   whatever N is. The number of NUMA domains and quadrants follows two BIOS settings, see
   [NUMA domains and quadrants](cpu-selection.md#numa-domains-and-quadrants).
+- **Core order.** The order of the physical cores belongs to the operating system, not to
+  hwbench: another kernel, BIOS setting or firmware can enumerate the cores differently, and
+  `core<x>` then lands on another physical core of the same machine. One more reason why
+  `core<x>` keeps its meaning only on a comparable topology, see
+  [Choosing the level of a job](concepts.md#choosing-the-level-of-a-job).
 - **Errors.** A resource the target machine does not have, like `numa8` on 8 domains, is fatal at
   startup. The removed helpers `simple` and `numa-simple` are rejected with the value to
   write instead, see [Removed helpers](#removed-helpers).

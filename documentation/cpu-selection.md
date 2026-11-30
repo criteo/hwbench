@@ -226,6 +226,7 @@ NUMA domains hold 8 cores each. The same value gives different CPUs on another p
 |---|---|
 | `12`, `0-7`, `0,2,4` | those logical cpus — meaningful only for a given numbering of the logical CPUs |
 | `core0` | cpu 0 and 64, the two threads of the first physical core |
+| `core1` | the second physical core: cpu 1 and 65 here, cpu 2 and 3 on a CPU numbering the two threads of a core next to each other |
 | `numa0` | 16 logical cpus: cores 0 to 7 with their second threads |
 | `quadrant0` | 32 logical cpus: the two first NUMA domains |
 | [`each-core`](#each-core-each-numa-each-quadrant) | 64 groups of 2 logical cpus |
@@ -233,6 +234,15 @@ NUMA domains hold 8 cores each. The same value gives different CPUs on another p
 | [`each-quadrant`](#each-core-each-numa-each-quadrant) | 4 groups of 32 logical cpus |
 | `all` | cpu 0-127, as a single group |
 | `none` | no pinning at all |
+
+> ℹ️ **Info**
+>
+> Earlier versions of hwbench took for `core<x>` the physical core holding the logical CPU
+> x. It is the x-th physical core when the threads of core x are numbered x and x+N on N
+> physical cores, like on the 8534P, but not on a CPU numbering the threads of a core next
+> to each other, or alternating the sockets (cpu 0 on socket 0, cpu 1 on socket 1): there,
+> a job using `core<x>` could be pinned on other CPUs than it is now. Before comparing with
+> an older `results.json`, check the CPUs its benchmarks were pinned on, their `cpu_pin`.
 
 ## NUMA domains and quadrants
 
@@ -783,7 +793,9 @@ a list of lists when it holds several. Everything described in
 `get_cores_by_socket()` for `core<x>`, the x-th physical core in the order of `each-core`
 — hence both SMT threads, however the kernel numbers them —
 `get_logical_cores_in_numa_domain()` for `numa<x>` and `get_cores_in_quadrant()` for
-`quadrant<x>`. A resource that does not exist on the target machine is fatal.
+`quadrant<x>`. `core<x>` and `each_core()` take their cores from the same list,
+`physical_cores()` in `hwbench/config/config_helpers.py`. A resource that does not exist
+on the target machine is fatal.
 
 **Scaling.** All the strategies are implemented by a single function, `scaling()` in
 `hwbench/bench/scaling.py`, shared with `stressor_range_scaling`. It returns, for each
