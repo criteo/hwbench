@@ -2,6 +2,7 @@ import re
 
 from hwbench.bench import scaling
 from hwbench.bench.engine import Resource
+from hwbench.utils import helpers as h
 
 from . import config_helpers
 
@@ -81,28 +82,29 @@ def validate_stressor_range_scaling(config, section_name, value) -> str:
 
 def validate_selected_cpus(config, section_name, value) -> str:
     """Validate the selected cpus syntax."""
-    # The concept here is to remove from the value string items we know.
-    # If one unhandled item is remaining, an error is reported.
+    # The concept here is to check each item, between the spaces and the commas, against the
+    # keywords and the cpu lists we know. The first unhandled item is reported.
     if isinstance(value, str):
         if value.isnumeric():
             return ""
         else:
-            value = value.lower()
+            # get_selected_cpus() reads the value lowercased too, through get_directive()
+            written, value = value, value.lower()
+            if value == "none":
+                return ""
             # Removed helpers are rejected first, with the way to write the same selection
             for removed, replacement in config_helpers.REMOVED_HELPERS.items():
                 if removed in value:
                     return f"{removed} was removed, use {replacement}"
-            # Helpers are removed first, before parsing the resources their names contain
-            for helper in [*config_helpers.HELPERS, "all"]:
-                value = value.replace(helper, "")
-            resources = re.findall(r"(quadrant|numa|core)([0-9-,]+)", value)
-            if resources:
-                for resource in resources:
-                    value = value.replace(f"{resource[0]}{resource[1]}", "", 1)
-            # What remains is cpu lists, parsed by get_selected_cpus(), or none alone
-            unhandled = " ".join(re.findall(r"[^0-9,\- ]+", value))
-            if unhandled and value != "none":
-                return f"Unhandled string '{unhandled}' in selected cpus"
+            if h.has_empty_item(value):
+                return f"Empty item in '{written}': two separators follow each other, or one starts or ends the value"
+            for group in value.split(" "):
+                for item in group.split(","):
+                    # A resource keyword is followed by a number or a range, written as a cpu list
+                    if item not in [*config_helpers.HELPERS, "all"] and not re.fullmatch(
+                        r"(quadrant|numa|core)?[0-9]+(-[0-9]+)?", item
+                    ):
+                        return f"Unhandled string '{item}' in selected cpus"
     else:
         return f"Unhandled {value} in selected cpus"
     return ""
