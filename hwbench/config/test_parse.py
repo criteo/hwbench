@@ -97,6 +97,10 @@ class TestParseConfig(tbc.TestCommon):
         for invalid in ["1-2-3", "1-8-2", "7-4", "0-3 7-4", "1-"]:
             with pytest.raises(SystemExit):
                 self.get_jobs_config().parse_range(invalid)
+        # An empty item is refused: two separators follow each other, or one starts or ends the value
+        for empty in ["1,", ",1", "1,,2", "1  2"]:
+            with pytest.raises(SystemExit):
+                self.get_jobs_config().parse_range(empty)
 
     def test_range_list_input_helper(self):
         """Check the shared range parser, used by engines without a Config object."""
