@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from hwbench.utils.helpers import cpu_list_to_range
 
+from . import cpumap
 from . import test_benchmarks_common as tbc
 
 
@@ -101,3 +102,23 @@ class TestCoresAdjacentThreads(tbc.TestCommon):
         """core<x> is the x-th physical core, as each-core lists them, not the core of the logical cpu x."""
         self.load_benches("./hwbench/config/core_types.conf")
         assert self.get_jobs_config().get_selected_cpus("single_core_range") == list(range(8))
+
+
+class TestCoresAlternatingSockets(tbc.TestCommon):
+    """A dual socket machine numbering its cpus on each socket in turn: cpu 0 on socket 0, cpu 1 on socket 1.
+
+    The lscpu output is written by hand: 4 cores per socket, the two threads of a core being x and x+8.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.load_mocked_hardware(cpucores="./hwbench/tests/parsing/cpu_cores/alternating_sockets")
+        self.load_benches("./hwbench/config/core_order.conf")
+
+    def test_cores(self):
+        """core<x> is the x-th group of each-core, the x-th column of the --dry-run map."""
+        # The cores of socket 0, then the cores of socket 1
+        each_core = [[0, 8], [2, 10], [4, 12], [6, 14], [1, 9], [3, 11], [5, 13], [7, 15]]
+        assert self.get_jobs_config().get_selected_cpus("each_core") == each_core
+        assert self.get_jobs_config().get_selected_cpus("cores") == each_core
+        assert [cores for _, cores in cpumap.CpuMap(self.hw.get_cpu()).columns] == each_core
