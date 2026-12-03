@@ -204,6 +204,13 @@ class TestHelpers_Each(tbc.TestCommon):
                     tmp_path, "", f"selected_cpus={selected_cpus}", f"Job job: keyword selected_cpus: {message}"
                 )
 
+    def test_selected_cpus_empty(self):
+        """A selected_cpus without a value is reported as such, not as an empty item of a value."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            self.assert_validated_first(
+                tmp_path, "", "selected_cpus=", "Job job: keyword selected_cpus: selected_cpus is empty"
+            )
+
     def test_selected_cpus_case(self):
         """The validator and get_selected_cpus() both read the value lowercased."""
         values = ["ALL", "None", "NUMA0", "Each-Core"]
