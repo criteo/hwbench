@@ -88,6 +88,8 @@ def validate_selected_cpus(config, section_name, value) -> str:
     # The concept here is to check each item, between the spaces and the commas, against the
     # keywords and the cpu lists we know. The first unhandled item is reported.
     if isinstance(value, str):
+        if not value:
+            return "selected_cpus is empty"
         if value.isnumeric():
             return ""
         else:
