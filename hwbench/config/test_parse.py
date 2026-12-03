@@ -4,6 +4,7 @@ from unittest.mock import patch
 import pytest
 
 from hwbench.bench import test_benchmarks_common as tbc
+from hwbench.config import config_syntax
 from hwbench.environment.mock import MockHardware
 from hwbench.utils import helpers
 
@@ -69,6 +70,18 @@ class TestParseConfig(tbc.TestCommon):
             ]:
                 self.should_be_fatal(self.get_jobs_config().validate_section, section)
 
+    def test_engine_module_parameter_empty_item(self):
+        """An empty module parameter is reported with the engine, rather than by parse_range() without it."""
+        with patch("hwbench.engines.stressng_cpu.EngineModuleCpu.list_module_parameters") as p:
+            p.return_value = (
+                pathlib.Path("./hwbench/tests/parsing/stressngmethods/v17/stdout").read_bytes().split(b":", 1)
+            )
+            for value in ["int8,,float", "int8,"]:
+                message = config_syntax.validate_engine_module_parameter(
+                    self.get_jobs_config(), "check_1_core_int8_float_perf", value
+                )
+                assert message == f"Engine stressng: empty module parameter in '{value}'"
+
     def test_range_list_input(self):
         """Check if parsing the range syntax is valid."""
         assert self.get_jobs_config().parse_range("1") == [1]
@@ -84,6 +97,10 @@ class TestParseConfig(tbc.TestCommon):
         for invalid in ["1-2-3", "1-8-2", "7-4", "0-3 7-4", "1-"]:
             with pytest.raises(SystemExit):
                 self.get_jobs_config().parse_range(invalid)
+        # An empty item is refused: two separators follow each other, or one starts or ends the value
+        for empty in ["1,", ",1", "1,,2", "1  2"]:
+            with pytest.raises(SystemExit):
+                self.get_jobs_config().parse_range(empty)
 
     def test_range_list_input_helper(self):
         """Check the shared range parser, used by engines without a Config object."""

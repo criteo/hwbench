@@ -223,7 +223,8 @@ Which logical CPUs will be used for the benchmarks of this job, hence the pinnin
 
 - **Groups.** A space separates two groups; commas, ranges and keywords stay in the same
   group: `numa0 numa1` is two groups, `numa0,1` is one. Each group is a candidate list of
-  CPUs for [`selected_cpus_scaling`](#selected_cpus_scaling).
+  CPUs for [`selected_cpus_scaling`](#selected_cpus_scaling). A helper gives its own groups:
+  it is written alone between spaces, `each-core 0`, never with a comma.
 - **A single group written by hand** is flattened into a plain list of logical CPUs, that
   `iterate` walks one CPU at a time: `core0-3` gives 8 benchmarks of one logical CPU,
   `core0 core1 core2 core3` gives 4 benchmarks of one physical core. The `each-*` helpers

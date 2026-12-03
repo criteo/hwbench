@@ -127,6 +127,11 @@ def versiontuple(v: str) -> tuple[int, ...]:
     return tuple(map(int, (v.split("."))))
 
 
+def has_empty_item(input: str) -> bool:
+    """Tell if a value of the range syntax holds an empty item: two separators follow each other, or one starts or ends it."""
+    return not all(item for group in input.split(" ") for item in group.split(","))
+
+
 def parse_range(input: str) -> list[Any]:
     """Parse the range syntax used by configuration directives.
 
@@ -139,6 +144,8 @@ def parse_range(input: str) -> list[Any]:
     # FIXME: implement 'all'
     # group1 group2...
     groups_count = len(input.split(" "))
+    if has_empty_item(input):
+        fatal(f"Empty item in '{input}': two separators follow each other, or one starts or ends the value")
 
     for group in input.split(" "):
         # syntax: <x>,<y>

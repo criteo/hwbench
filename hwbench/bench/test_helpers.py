@@ -164,7 +164,7 @@ class TestHelpers_Each(tbc.TestCommon):
             for selected_cpus, message in [
                 ("simple", "keyword selected_cpus: simple was removed"),
                 ("numa-simple", "keyword selected_cpus: numa-simple was removed"),
-                ("1-2-3", "Invalid range '1-2-3' in '1-2-3'"),
+                ("1-2-3", "keyword selected_cpus: Unhandled string '1-2-3' in selected cpus"),
             ]:
                 self.assert_validated_first(
                     tmp_path, "", f"selected_cpus_scaling=curve\nselected_cpus={selected_cpus}", message
@@ -177,8 +177,92 @@ class TestHelpers_Each(tbc.TestCommon):
                 tmp_path,
                 "selected_cpus=1-2-3\n",
                 "selected_cpus_scaling=curve",
-                "Invalid range '1-2-3' in '1-2-3'",
+                "keyword selected_cpus: Unhandled string '1-2-3' in selected cpus",
             )
+
+    def test_selected_cpus_not_cpus(self):
+        """An item that is neither a cpu list nor a keyword is refused with the job, the keyword and the value
+        written, instead of becoming a benchmark pinned on it."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            for selected_cpus, message in [
+                ("foo", "Unhandled string 'foo' in selected cpus"),
+                ("0-1 foo,2", "Unhandled string 'foo' in selected cpus"),
+                ("numa0x", "Unhandled string 'numa0x' in selected cpus"),
+                # none is only accepted alone
+                ("each-corenone", "Unhandled string 'each-corenone' in selected cpus"),
+                ("allnone", "Unhandled string 'allnone' in selected cpus"),
+                ("0 none", "Unhandled string 'none' in selected cpus"),
+                # a range is <first>-<last>
+                ("-", "Unhandled string '-' in selected cpus"),
+                ("1--2", "Unhandled string '1--2' in selected cpus"),
+                ("0-1-2", "Unhandled string '0-1-2' in selected cpus"),
+                ("0-1,", "Empty item in '0-1,'"),
+                ("0-1  2-3", "Empty item in '0-1  2-3'"),
+                ("numa0,", "Empty item in 'numa0,'"),
+            ]:
+                self.assert_validated_first(
+                    tmp_path, "", f"selected_cpus={selected_cpus}", f"Job job: keyword selected_cpus: {message}"
+                )
+
+    def test_selected_cpus_helper_in_a_group(self):
+        """A helper gives groups of its own: written with other items between commas, it is refused instead of
+        adding them to its first or its last group."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            for selected_cpus, helper, group in [
+                ("each-core,0", "each-core", "each-core,0"),
+                ("0,each-core", "each-core", "0,each-core"),
+                ("0-3 each-numa,numa0", "each-numa", "each-numa,numa0"),
+                ("each-core,each-numa", "each-core", "each-core,each-numa"),
+                # the group is quoted as it was written
+                ("Each-Core,0", "each-core", "Each-Core,0"),
+            ]:
+                self.assert_validated_first(
+                    tmp_path,
+                    "",
+                    f"selected_cpus={selected_cpus}",
+                    f"Job job: keyword selected_cpus: {helper} gives its own groups, "
+                    f"it cannot be written with other items in '{group}'",
+                )
+
+    def test_selected_cpus_helpers_as_groups(self):
+        """A helper stays accepted alone in its group, next to other groups."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            job_file = pathlib.Path(tmp_path) / "groups.conf"
+            job_file.write_text(
+                "[global]\nruntime=1\nmonitor=none\nengine=sleep\nstressor_range=1\n"
+                "[job]\nselected_cpus=each-numa 0-3 each-quadrant\n"
+            )
+            self.load_benches(str(job_file))
+            config = self.get_jobs_config()
+            config.validate_sections()
+            groups = config.get_selected_cpus("job")
+            assert [0, 1, 2, 3] in groups
+            assert all(isinstance(group, list) for group in groups)
+
+    def test_selected_cpus_empty(self):
+        """A selected_cpus without a value is reported as such, not as an empty item of a value."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            self.assert_validated_first(
+                tmp_path, "", "selected_cpus=", "Job job: keyword selected_cpus: selected_cpus is empty"
+            )
+
+    def test_selected_cpus_case(self):
+        """The validator and get_selected_cpus() both read the value lowercased."""
+        values = ["ALL", "None", "NUMA0", "Each-Core"]
+        with tempfile.TemporaryDirectory() as tmp_path:
+            job_file = pathlib.Path(tmp_path) / "case.conf"
+            job_file.write_text(
+                "[global]\nruntime=1\nmonitor=none\nengine=sleep\nstressor_range=1\n"
+                + "".join(
+                    f"[upper{i}]\nselected_cpus={v}\n[lower{i}]\nselected_cpus={v.lower()}\n"
+                    for i, v in enumerate(values)
+                )
+            )
+            self.load_benches(str(job_file))
+            config = self.get_jobs_config()
+            config.validate_sections()
+            for index in range(len(values)):
+                assert config.get_selected_cpus(f"upper{index}") == config.get_selected_cpus(f"lower{index}")
 
 
 class TestHelpers_EachSingleNumaDomain(tbc.TestCommon):
