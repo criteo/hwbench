@@ -204,6 +204,41 @@ class TestHelpers_Each(tbc.TestCommon):
                     tmp_path, "", f"selected_cpus={selected_cpus}", f"Job job: keyword selected_cpus: {message}"
                 )
 
+    def test_selected_cpus_helper_in_a_group(self):
+        """A helper gives groups of its own: written with other items between commas, it is refused instead of
+        adding them to its first or its last group."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            for selected_cpus, helper, group in [
+                ("each-core,0", "each-core", "each-core,0"),
+                ("0,each-core", "each-core", "0,each-core"),
+                ("0-3 each-numa,numa0", "each-numa", "each-numa,numa0"),
+                ("each-core,each-numa", "each-core", "each-core,each-numa"),
+                # the group is quoted as it was written
+                ("Each-Core,0", "each-core", "Each-Core,0"),
+            ]:
+                self.assert_validated_first(
+                    tmp_path,
+                    "",
+                    f"selected_cpus={selected_cpus}",
+                    f"Job job: keyword selected_cpus: {helper} gives its own groups, "
+                    f"it cannot be written with other items in '{group}'",
+                )
+
+    def test_selected_cpus_helpers_as_groups(self):
+        """A helper stays accepted alone in its group, next to other groups."""
+        with tempfile.TemporaryDirectory() as tmp_path:
+            job_file = pathlib.Path(tmp_path) / "groups.conf"
+            job_file.write_text(
+                "[global]\nruntime=1\nmonitor=none\nengine=sleep\nstressor_range=1\n"
+                "[job]\nselected_cpus=each-numa 0-3 each-quadrant\n"
+            )
+            self.load_benches(str(job_file))
+            config = self.get_jobs_config()
+            config.validate_sections()
+            groups = config.get_selected_cpus("job")
+            assert [0, 1, 2, 3] in groups
+            assert all(isinstance(group, list) for group in groups)
+
     def test_selected_cpus_empty(self):
         """A selected_cpus without a value is reported as such, not as an empty item of a value."""
         with tempfile.TemporaryDirectory() as tmp_path:

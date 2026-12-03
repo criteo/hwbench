@@ -103,8 +103,14 @@ def validate_selected_cpus(config, section_name, value) -> str:
                     return f"{removed} was removed, use {replacement}"
             if h.has_empty_item(value):
                 return f"Empty item in '{written}': two separators follow each other, or one starts or ends the value"
-            for group in value.split(" "):
-                for item in group.split(","):
+            for group, written_group in zip(value.split(" "), written.split(" ")):
+                items = group.split(",")
+                for item in items:
+                    # A helper gives groups of its own: it cannot be an item of a group written by hand
+                    if item in config_helpers.HELPERS and len(items) > 1:
+                        return (
+                            f"{item} gives its own groups, it cannot be written with other items in '{written_group}'"
+                        )
                     # A resource keyword is followed by a number or a range, written as a cpu list
                     if item not in [*config_helpers.HELPERS, "all"] and not re.fullmatch(
                         r"(quadrant|numa|core)?[0-9]+(-[0-9]+)?", item
