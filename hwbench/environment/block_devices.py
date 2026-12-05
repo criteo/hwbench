@@ -100,15 +100,13 @@ class Block_Device:
 class Block_Devices:
     """Block_Devices is a class that gets a list of block_devices using pyudev and holds a collection of corresponding Block_device objects"""
 
-    udev_context = pyudev.Context()
-
     def __init__(self, out_dir: pathlib.Path | None = None):
         self.out_dir = out_dir
         self.data: dict[str, Block_Device] = {}
         self.__discover_devices()
 
     def __discover_devices(self):
-        for device in self.udev_context.list_devices(subsystem="block", DEVTYPE="disk"):
+        for device in pyudev.Context().list_devices(subsystem="block", DEVTYPE="disk"):
             dname = device.get("DEVNAME")
             self.data[dname] = Block_Device(self.out_dir, device)
 
