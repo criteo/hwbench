@@ -5,7 +5,7 @@ import os
 import pathlib
 from collections.abc import Callable
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import pytest
 import redfish  # type: ignore
@@ -403,7 +403,8 @@ def test_telemetry_report_deleted_at_exit():
         bmc.start_telemetry()
         at_exit.register.assert_called_once_with(bmc.stop_telemetry)
         bmc.stop_telemetry()
-        at_exit.unregister.assert_called_once_with(bmc.stop_telemetry)
+        # Only the calls of this BMC: the one of another test, collected now, unregisters its own report
+        assert at_exit.unregister.call_args_list.count(call(bmc.stop_telemetry)) == 1
 
 
 def test_telemetry_report_not_deleted():
