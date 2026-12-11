@@ -166,20 +166,26 @@ class ExternalBench(External):
         raise NotImplementedError
 
     def run(self):
-        # Prepre the run
-        self.pre_run()
+        try:
+            # Prepre the run
+            self.pre_run()
 
-        if not self.skip:
-            # Run the benchmark
-            run = super().run()
-        else:
-            # We'll return empty results, benchmark is not even called
-            run = self.parameters.get_result_format() | self.empty_result()
+            if not self.skip:
+                # Run the benchmark
+                run = super().run()
+            else:
+                # We'll return empty results, benchmark is not even called
+                run = self.parameters.get_result_format() | self.empty_result()
 
-            # But if we were asked to wait, let's sleep the same amount of time
-            # as the original benchmark
-            if not self.fully_skipped_job():
-                time.sleep(self.parameters.get_runtime())
+                # But if we were asked to wait, let's sleep the same amount of time
+                # as the original benchmark
+                if not self.fully_skipped_job():
+                    time.sleep(self.parameters.get_runtime())
+        except BaseException:
+            # Interrupted, like by a Ctrl-C, or failed: the monitoring started by pre_run() is stopped
+            if self.monitoring and not self.fully_skipped_job():
+                self.parameters.get_monitoring().abort()
+            raise
 
         # Clean the run
         return self.post_run(run)

@@ -115,3 +115,23 @@ def test_redfish_cache_lasts_one_iteration():
                 for future in futures:
                     future.result()
     assert bmc.requests == 2
+
+
+def test_abort():
+    """An aborted monitoring stops at once, instead of reading the devices until the end of the benchmark."""
+    monitor = monitoring(SlowDevice(), [], [])
+    monitor.turbostat = monitor.all_smi = None
+    monitor._Monitoring__stop = threading.Event()
+    monitor.monitor(1, 5, 3600)
+    start = time.monotonic()
+    monitor.abort()
+    assert time.monotonic() - start < 2
+    assert not monitor.executor.is_alive()
+
+
+def test_abort_not_started():
+    """A benchmark interrupted before its monitoring started, like during preup(), aborts it too."""
+    monitor = monitoring(SlowDevice(), [], [])
+    monitor.turbostat = monitor.all_smi = None
+    monitor._Monitoring__stop = threading.Event()
+    monitor.abort()
