@@ -311,7 +311,13 @@ def test_bmc_network_configuration():
         "ActiveDirectory.1.RacDomain": "ad.corp.example",
         "Info.1.ServerGen": "16G",
     }
-    protocol = {"NTP": {"NTPServers": ["2001:db8:1::123", "ntp-lyon2.corp.example", ""]}}
+    protocol = {
+        "NTP": {
+            "NTPServers": ["2001:db8:1::123", "ntp-lyon2.corp.example", ""],
+            # The NTP servers an OpenBMC got from DHCP
+            "NetworkSuppliedServers": ["10.1.2.124"],
+        }
+    }
     tree = {
         "/redfish/v1/Managers/1/Attributes": {"Attributes": attributes},
         "/redfish/v1/Managers/1/NetworkProtocol": protocol,
@@ -337,6 +343,7 @@ def test_bmc_network_configuration():
         "host3.domain2.example.com",
         "",
     ]
+    assert out["/redfish/v1/Managers/1/NetworkProtocol"]["NTP"]["NetworkSuppliedServers"] == ["192.0.2.5"]
     assert not [value for value in anonymizer.placeholders if value in repr(out)]
 
 

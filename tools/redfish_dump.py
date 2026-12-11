@@ -65,9 +65,10 @@ IDENTIFYING_KEYS = {
     "user": re.compile(r"username$", re.IGNORECASE),
     # A key can be numbered, like the 15 IPv6 addresses IPv6.1.Address1 to IPv6.1.Address15 of a Dell iDRAC,
     # or abbreviated, like the destinations of its SNMP traps SNMPTrapIPv4.1.DestIPv4Addr.
-    # The NTP, syslog, LDAP and domain controller servers are given by their address or their host name
+    # The NTP, syslog, LDAP and domain controller servers are given by their address or their host name,
+    # like the NTP servers an OpenBMC got from DHCP in NetworkSuppliedServers
     "address": re.compile(
-        r"(address|addresses|addr|gateway|nameservers|dns|ntp|ntpservers|server|domaincontroller)\d*$",
+        r"(address|addresses|addr|gateway|nameservers|dns|ntp|servers?|domaincontroller)\d*$",
         re.IGNORECASE,
     ),
 }
