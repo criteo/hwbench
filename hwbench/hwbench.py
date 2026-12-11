@@ -9,6 +9,7 @@ import os
 import pathlib
 import platform
 import shutil
+import sys
 import tempfile
 import time
 
@@ -25,8 +26,20 @@ from .utils import helpers as h
 from .utils.archive import RESULTS_FILE, create_output_archive
 from .utils.hwlogging import init_logging
 
+# The exit status of a program stopped by a SIGINT, like by a Ctrl-C: 128 + SIGINT
+INTERRUPTED_STATUS = 130
+
 
 def main():
+    try:
+        return run_hwbench()
+    except KeyboardInterrupt:
+        # The benchmark running and its monitoring are already stopped, see Benchmark.run()
+        print("\nhwbench: interrupted, results.json is not written", file=sys.stderr)
+        sys.exit(INTERRUPTED_STATUS)
+
+
+def run_hwbench():
     # Let's ensure no one is running below the expected python release
     min_python_release = "3.9"
     if Version(platform.python_version()) < Version(min_python_release):
