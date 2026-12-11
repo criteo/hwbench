@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import logging
+import pathlib
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from .test_vendors import saved_redfish_config
+from hwbench.bench.monitoring_structs import MonitoringContexts
+
+from .test_vendors import saved_redfish_config, vendors_tree
 from .vendors.amd.amd import Amd
 from .vendors.bmc import BMC
+from .vendors.openbmc import OpenBMC
+from .vendors.vendor import Vendor
+
+# The Redfish dump of a powered-on Kenya, idle
+KENYA_TREE = vendors_tree("Amd/Kenya")
 
 BIOS_URL = "/redfish/v1/Systems/system/Bios"
 REDFISH_TREE = {
@@ -67,3 +75,71 @@ def test_bios_config_system_missing(tmp_path, caplog):
     with caplog.at_level(logging.ERROR):
         assert bmc.get_bios_config() == {BIOS_URL: REDFISH_TREE[BIOS_URL]}
     assert caplog.text == ""
+
+
+@pytest.mark.parametrize(("product_name", "openbmc"), [("Kenya", True), ("Volcano", False), (None, False)])
+def test_prepare(product_name, openbmc):
+    """A Kenya is monitored by the OpenBMC driver, the other AMD platforms by the generic one Vendor.prepare()
+    creates."""
+    dmi = SimpleNamespace(info={"sys_vendor": "AMD Corporation", "product_name": product_name}.get)
+    vendor = Amd("", dmi, "hwbench/tests/mocked_environment.cfg")
+    with patch.object(BMC, "run"), patch.object(Vendor, "prepare", autospec=True) as prepare:
+        vendor.prepare()
+    prepare.assert_called_once_with(vendor)
+    assert isinstance(vendor.bmc, OpenBMC) is openbmc
+
+
+def kenya_metrics() -> MonitoringContexts:
+    """Return the metrics the OpenBMC driver reads from the Redfish dump of a Kenya."""
+    bmc = OpenBMC(pathlib.Path(""), None)
+    with patch.object(OpenBMC, "get_redfish_url", side_effect=lambda url, *_: KENYA_TREE.get(url)):
+        return bmc.read_metrics(MonitoringContexts())
+
+
+def test_kenya_thermals():
+    """The temperatures of the HPM, the only chassis with sensors, are classified by their name, without
+    physical context, and named without the HPM: the Chassis chassis holds no sensor."""
+    thermals = {
+        context: {metric.get_name(): metric.get_values() for metric in metrics.values()}
+        for context, metrics in kenya_metrics().Thermal.items()
+    }
+    assert thermals == {
+        "Intake": {"SYSTEM INLET FRONT VR": [26.5]},
+        "Exhaust": {"OCP OUTLET": [30.5], "SCM OUTLET": [31.0]},
+        "SystemBoard": {"SYSTEM FIO": [35.5]},
+        "VoltageRegulator": {
+            "P0 REAR VR": [32.0],
+            "P0 VDD 18 S5": [31.0],
+            "P0 VDD 33 S5": [35.0],
+            "P0 VDD CR CPU0": [35.0],
+            "P0 VDD CR CPU1": [37.0],
+            "P0 VDD IO": [33.0],
+            "VR 3V3 AUX": [37.0],
+            "VR 5V AUX": [37.0],
+        },
+    }
+
+
+def test_kenya_fans():
+    """The 12 fans are read from their sensors: the Fans of the ThermalSubsystem have no reading."""
+    fans = kenya_metrics().Fans.Fan
+    assert sorted(fans, key=lambda name: int(name.split()[-1])) == [f"SYSTEM FAN {n}" for n in range(12)]
+    assert all(metric.get_values() and metric.get_values()[0] > 0 for metric in fans.values())
+
+
+def test_kenya_power():
+    """The BMC of a Kenya exposes no power of the server nor of its power supplies, only the one of the
+    voltage regulators of its CPU."""
+    metrics = kenya_metrics()
+    power = {name: metric.get_values() for name, metric in metrics.PowerConsumption.BMC.items()}
+    assert power == {"Server": [], "P0 VDD CR CPU0": [6.0], "P0 VDD CR CPU1": [6.0], "P0 VDD IO": [7.0]}
+    assert not metrics.PowerSupplies.BMC
+
+
+def test_kenya_monitored_sensors():
+    """The TelemetryService report holds the 12 temperatures, the 12 fans and the 3 regulators powers."""
+    bmc = OpenBMC(pathlib.Path(""), None)
+    with patch.object(OpenBMC, "get_redfish_url", side_effect=lambda url, *_: KENYA_TREE.get(url)):
+        sensors = bmc._monitored_sensors()
+    # The Sensors collection of the Chassis chassis is empty
+    assert {url: len(urls) for url, urls in sensors.items() if urls} == {"/redfish/v1/Chassis/HPM/Sensors": 27}

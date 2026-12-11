@@ -3,13 +3,30 @@
 from __future__ import annotations
 
 import functools
+import re
 
-from hwbench.bench.monitoring_structs import FansContext, MonitorMetric, Temperature, ThermalContext
+from hwbench.bench.monitoring_structs import (
+    FansContext,
+    MonitorMetric,
+    Power,
+    PowerConsumptionContext,
+    Temperature,
+    ThermalContext,
+)
 from hwbench.environment.vendors.bmc import BMC
+
+# The words naming a voltage regulator, by the rail it powers or as a VR, like in the "P0 VDD CR CPU0 TEMP C"
+# and "P0 REAR VR TEMP" sensors of an AMD Kenya
+VOLTAGE_REGULATOR_WORDS = {"VR", "VDD"}
+
+# The sensors of the power of the voltage regulators of a CPU, like "P0 VDD CR CPU0 PWR W" on an AMD Kenya,
+# whose BMC exposes no power of the server, nor of its power supplies: reported in the BMC context by the name
+# of their rail, like "P0 VDD CR CPU0"
+VOLTAGE_REGULATOR_POWER_SENSOR = re.compile(r"(P\d+ VDD .+) PWR W")
 
 
 class OpenBMC(BMC):
-    """The BMC of a server running OpenBMC, like Intel Avenue City.
+    """The BMC of a server running OpenBMC, like Intel Avenue City and AMD Kenya.
 
     bmcweb, its Redfish server, exposes the temperatures and the fan speeds in the Sensors
     collection of each chassis, where the generic driver reads the Thermal resource.
@@ -17,14 +34,24 @@ class OpenBMC(BMC):
 
     @functools.cache
     def _get_chassis_thermals(self) -> dict[str, str]:
-        """Return the url of the sensors of each chassis: its ThermalSubsystem sensors, its Sensors
-        collection, or its Thermal resource without them."""
+        """Return the url of the sensors of each chassis: its Sensors collection, its ThermalSubsystem
+        sensors without one, or its Thermal resource without them.
+
+        The Sensors collection comes first: bmcweb lists every sensor in it, while the ThermalMetrics
+        of a ThermalSubsystem, like the one of an AMD Kenya, only holds their readings, without names.
+        """
         thermals = {}
         for chassis_url in self._get_chassis():
             chassis = self.get_redfish_url(chassis_url)
             chassis_name = chassis_url.rstrip("/").split("/")[-1]
 
-            # Try ThermalSubsystem endpoint first
+            # The Sensors collection of the chassis, like on Avenue City and Kenya
+            sensors_url = self._chassis_item_url(chassis, "Sensors")
+            if sensors_url:
+                thermals[chassis_name] = sensors_url
+                continue
+
+            # Then the ThermalSubsystem
             thermal_subsystem = chassis.get("ThermalSubsystem")
             if thermal_subsystem and "@odata.id" in thermal_subsystem:
                 thermal_subsystem_url = thermal_subsystem["@odata.id"]
@@ -61,13 +88,6 @@ class OpenBMC(BMC):
                     if thermal_subsystem_data and any(k in thermal_subsystem_data for k in ["Sensors", "Temperatures"]):
                         thermals[chassis_name] = thermal_subsystem_url
 
-            # Check for Sensors collection directly on Chassis, like on Avenue City
-            if chassis_name not in thermals and "Sensors" in chassis:
-                sensors_ref = chassis["Sensors"]
-                if isinstance(sensors_ref, dict) and "@odata.id" in sensors_ref:
-                    sensor_url = sensors_ref["@odata.id"]
-                    thermals[chassis_name] = sensor_url
-
             # Fallback to standard Thermal endpoint if nothing found yet
             if chassis_name not in thermals:
                 thermal_url = self._chassis_item_url(chassis, "Thermal")
@@ -81,9 +101,16 @@ class OpenBMC(BMC):
         chassis_thermals = self._get_chassis_thermals()
         temperature_sensors = self._get_temperature_sensors()
 
+        # The chassis whose Sensors collection holds no temperature hwbench reports, like the empty
+        # Chassis of a Kenya, do not count: its sensors would be named after the HPM for nothing
+        reporting = [
+            chassis
+            for chassis in chassis_thermals
+            if chassis not in temperature_sensors or temperature_sensors[chassis][1]
+        ]
         for chassis, thermal_url in chassis_thermals.items():
             prefix = ""
-            if len(chassis_thermals) > 1:
+            if len(reporting) > 1:
                 prefix = chassis + "-"
 
             # A Sensors collection: only its temperature sensors hwbench reports are read
@@ -165,13 +192,15 @@ class OpenBMC(BMC):
         if physical_context is None:
             return
 
-        # Clean up sensor name - remove temperature-related suffixes only at the end
+        # Clean up sensor name - remove temperature-related suffixes only at the end, like the " TEMP C"
+        # of "P0 VDD CR CPU0 TEMP C" on a Kenya, and the spaces bmcweb leaves for the parentheses
+        # of "SYSTEM INLET (FRONT VR) TEMP"
         clean_name = name
-        for suffix in [" Temperature", " Temp"]:
+        for suffix in [" Temperature", " Temp", " TEMP C", " TEMP"]:
             if clean_name.endswith(suffix):
                 clean_name = clean_name[: -len(suffix)]
                 break
-        clean_name = prefix + clean_name.strip()
+        clean_name = prefix + " ".join(clean_name.split())
 
         self.add_monitoring_value(
             thermals,
@@ -190,10 +219,13 @@ class OpenBMC(BMC):
         - Exhaust: Outlet/exhaust temperature sensors
         - CPU: CPU die and DTS temperature sensors
         - Memory: DIMM/Memory temperature sensors
-        - VoltageRegulator: the CPU voltage regulators, like "CPU1 VCCIN Temperature"
+        - VoltageRegulator: the CPU voltage regulators, like "CPU1 VCCIN Temperature", or the ones
+          named after their rail or as a VR without physical context, like the "P0 VDD CR CPU0 TEMP C"
+          and "P0 REAR VR TEMP" of a Kenya
         - PowerSupply: the power supplies, like "PSU1 Temperature"
         - SystemBoard and Backplane: the other sensors the BMC reports in these physical contexts,
-          like the board, BMC, front panel and drive backplane ones
+          like the board, BMC, front panel and drive backplane ones, and the front I/O board
+          of the DC-MHS servers, like the "SYSTEM FIO TEMP" of a Kenya
         The individual DIMM sensors are skipped, the DIMM banks summing them up.
 
         The classification only depends on the name and the physical context of the sensor, not on
@@ -230,8 +262,11 @@ class OpenBMC(BMC):
         elif "BANK" in name_upper and ("DIMM" in name_upper or "MEMORY" in name_upper or "MEM" in name_upper):
             physical_context = "Memory"
 
-        # CPU voltage regulators, which the BMC reports in the CPU physical context, like the individual DIMMs
-        elif sensor_data.get("PhysicalContext") == "CPU" and "DIMM" not in name_upper:
+        # CPU voltage regulators, which the BMC reports in the CPU physical context, like the individual DIMMs,
+        # or without physical context, named after their rail or as a VR
+        elif (sensor_data.get("PhysicalContext") == "CPU" and "DIMM" not in name_upper) or (
+            VOLTAGE_REGULATOR_WORDS & set(name_upper.split())
+        ):
             physical_context = "VoltageRegulator"
 
         # Power supplies, which the BMC reports in the SystemBoard physical context
@@ -241,6 +276,10 @@ class OpenBMC(BMC):
         # The board, BMC, front panel and drive backplane temperatures
         elif sensor_data.get("PhysicalContext") in ("SystemBoard", "Backplane"):
             physical_context = sensor_data["PhysicalContext"]
+
+        # The front I/O board of the DC-MHS servers, reported without physical context
+        elif "FIO" in name_upper.split():
+            physical_context = "SystemBoard"
 
         # If sensor doesn't match any enabled category, skip it
         else:
@@ -310,9 +349,45 @@ class OpenBMC(BMC):
 
         return fans
 
+    @functools.cache
+    def _get_voltage_regulators_power_sensors(self) -> dict[str, set[str]]:
+        """Auto-detect the Chassis Sensors of the power of the voltage regulators of the CPUs.
+
+        Returns their urls grouped by the collection holding them, like _get_gpu_sensors(),
+        analyzed from the sensors read once by _get_sensors().
+        """
+        sensors: dict[str, set[str]] = {}
+        for collection_url, collection in self._get_sensors().items():
+            for url, sensor in collection.items():
+                if (
+                    sensor
+                    and sensor.get("ReadingType") == "Power"
+                    and VOLTAGE_REGULATOR_POWER_SENSOR.fullmatch(sensor.get("Name", ""))
+                ):
+                    sensors.setdefault(collection_url, set()).add(url)
+        return sensors
+
+    def read_power_consumption(self, power_consumption: PowerConsumptionContext) -> PowerConsumptionContext:
+        """Add the power of the voltage regulators of the CPUs, each one by the name of its rail."""
+        super().read_power_consumption(power_consumption)
+        for collection_url, sensor_urls in self._get_voltage_regulators_power_sensors().items():
+            for _, sensor in self._member_bodies(collection_url, sensor_urls):
+                match = VOLTAGE_REGULATOR_POWER_SENSOR.fullmatch(sensor.get("Name", ""))
+                if not match or sensor.get("Reading") is None:
+                    continue
+                name = match.group(1)
+                if name not in power_consumption.BMC:
+                    power_consumption.BMC[name] = Power(name)
+                power_consumption.BMC[name].add(sensor["Reading"])
+        return power_consumption
+
     def _monitored_sensors(self) -> dict[str, set[str]]:
-        """Add the temperature and fan speed sensors to the generic ones."""
+        """Add the temperature, fan speed and voltage regulator power sensors to the generic ones."""
         sensors = super()._monitored_sensors()
-        for collection_url, urls in [*self._get_temperature_sensors().values(), *self._get_fan_sensors().values()]:
+        for collection_url, urls in [
+            *self._get_temperature_sensors().values(),
+            *self._get_fan_sensors().values(),
+            *self._get_voltage_regulators_power_sensors().items(),
+        ]:
             sensors.setdefault(collection_url, set()).update(urls)
         return sensors
