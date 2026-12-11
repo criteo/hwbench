@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -29,3 +29,16 @@ def test_bmc(tmp_path, environment, expected_bmc):
     with patch.object(BMC, "run"):
         vendor.prepare()
     assert type(vendor.get_bmc()) is expected_bmc
+
+
+@pytest.mark.parametrize("with_bmc", [True, False])
+def test_disconnect(with_bmc):
+    """The Redfish sessions of the BMC and of every PDU are closed before hwbench exits."""
+    vendor = GenericVendor(None, None, "")
+    vendor.bmc = MagicMock() if with_bmc else None
+    vendor.pdus = [MagicMock(), MagicMock()]
+    vendor.disconnect()
+    if vendor.bmc:
+        vendor.bmc.disconnect_redfish.assert_called_once_with()
+    for pdu in vendor.pdus:
+        pdu.disconnect_redfish.assert_called_once_with()

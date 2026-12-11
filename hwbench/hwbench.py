@@ -92,14 +92,18 @@ def run_hwbench():
     if location:
         print(f"Startup: Location: {location.line()}")
 
-    hwbench_config.set_hardware(hw)
-    benches.set_hardware(hw)
-    benches.parse_jobs_config()
+    try:
+        hwbench_config.set_hardware(hw)
+        benches.set_hardware(hw)
+        benches.parse_jobs_config()
 
-    results = benches.run()
-    benches.dump()
+        results = benches.run()
+        benches.dump()
 
-    out = format_output(env.dump(), hw.dump(), results, benches.jobs_config, args.context, location)
+        out = format_output(env.dump(), hw.dump(), results, benches.jobs_config, args.context, location)
+    finally:
+        # Also on a Ctrl-C or a failure, the Redfish sessions are not left open on the BMC and the PDUs
+        hw.get_vendor().disconnect()
 
     write_output(out_dir, out)
 
