@@ -1,7 +1,9 @@
+import argparse
 import ast
 import pathlib
 
-from redfish_dump import Anonymizer, anonymize, dump_fixtures, format_fixture
+import pytest
+from redfish_dump import Anonymizer, anonymize, dump_fixtures, format_fixture, redfish_url
 
 from hwbench.bench.monitoring_structs import MonitoringContexts
 from hwbench.environment import test_bmc_gpu, test_vendors
@@ -57,6 +59,33 @@ def test_dump_extra_urls():
         fixtures = dump_fixtures(bmc, list(extra))
     tree = fixtures["redfish_tree"]
     assert all(tree[url] == answer for url, answer in extra.items())
+
+
+def test_dump_crawled_urls(capsys):
+    """A crawl records the resources below its url, at any depth, not the ones it links to elsewhere."""
+    bmc = BMC(pathlib.Path(""), None)
+    chassis = {
+        "/redfish/v1/Chassis/": {"Members": [{"@odata.id": "/redfish/v1/Chassis/HPM"}]},
+        "/redfish/v1/Chassis/HPM": {
+            "Sensors": {"@odata.id": "/redfish/v1/Chassis/HPM/Sensors"},
+            "Links": {"ComputerSystems": [{"@odata.id": "/redfish/v1/Systems/system"}]},
+        },
+        "/redfish/v1/Chassis/HPM/Sensors": {"Members": [{"@odata.id": "/redfish/v1/Chassis/HPM/Sensors/fan0"}]},
+        # A fragment names a part of the resource holding it
+        "/redfish/v1/Chassis/HPM/Sensors/fan0": {"@odata.id": "/redfish/v1/Chassis/HPM/Sensors/fan0#/Reading"},
+    }
+    system = {"/redfish/v1/Systems/system": {"Bios": {"@odata.id": "/redfish/v1/Systems/system/Bios"}}}
+    patcher, _ = test_bmc_gpu.TestBMCGpu(methodName="test_sensors").served(MANAGERS | chassis | system)
+    with patcher:
+        tree = dump_fixtures(bmc, crawled_urls=["/redfish/v1/Chassis/"])["redfish_tree"]
+    assert all(tree[url] == answer for url, answer in chassis.items() if url != "/redfish/v1/Chassis/")
+    assert "/redfish/v1/Chassis/HPM/Sensors/fan0#/Reading" not in tree
+    assert "/redfish/v1/Systems/system/Bios" not in tree
+    # The crawl shows it is not stuck
+    assert capsys.readouterr().out.splitlines() == [
+        "Crawling /redfish/v1/Chassis/, each url is read in turn: it can take minutes",
+        "Crawled /redfish/v1/Chassis/: 4 urls read",
+    ]
 
 
 def test_dump_bios_and_bmc_config():
@@ -320,3 +349,66 @@ def test_ipv6_addresses_under_any_key():
         "Version": "1.2.3.4",
         "Time": "12:30:00",
     }
+
+
+LOGGED = {
+    "/redfish/v1/": {
+        "JsonSchemas": {"@odata.id": "/redfish/v1/JsonSchemas"},
+        "Systems": {"@odata.id": "/redfish/v1/Systems"},
+    },
+    "/redfish/v1/JsonSchemas": {"Members": [{"@odata.id": "/redfish/v1/JsonSchemas/Chassis"}]},
+    "/redfish/v1/JsonSchemas/Chassis": {},
+    "/redfish/v1/Systems": {"Members": [{"@odata.id": "/redfish/v1/Systems/system"}]},
+    "/redfish/v1/Systems/system": {"LogServices": {"@odata.id": "/redfish/v1/Systems/system/LogServices"}},
+    "/redfish/v1/Systems/system/LogServices": {
+        "Members": [{"@odata.id": "/redfish/v1/Systems/system/LogServices/EventLog"}]
+    },
+    "/redfish/v1/Systems/system/LogServices/EventLog": {
+        "Entries": {"@odata.id": "/redfish/v1/Systems/system/LogServices/EventLog/Entries"}
+    },
+    "/redfish/v1/Systems/system/LogServices/EventLog/Entries": {
+        "Members": [{"@odata.id": "/redfish/v1/Systems/system/LogServices/EventLog/Entries/1"}]
+    },
+    "/redfish/v1/Systems/system/LogServices/EventLog/Entries/1": {"Message": "System started"},
+}
+
+
+def crawled(root: str) -> set[str]:
+    """The urls of LOGGED below <root> a crawl of <root> records: the others, like the systems, are also read
+    by the save of the BIOS configuration."""
+    bmc = BMC(pathlib.Path(""), None)
+    patcher, _ = test_bmc_gpu.TestBMCGpu(methodName="test_sensors").served(MANAGERS | LOGGED)
+    with patcher:
+        tree = dump_fixtures(bmc, crawled_urls=[root])["redfish_tree"]
+    assert isinstance(tree, dict)
+    return {url for url in set(tree) & set(LOGGED) if url.startswith(root)}
+
+
+def test_crawl_skips_schemas_and_log_entries(capsys):
+    """The schemas and the log entries are long to read and tell nothing of the machine: a crawl of the
+    whole tree skips them, while the log services are still read, to show they exist."""
+    assert crawled("/redfish/v1/") == {
+        "/redfish/v1/",
+        "/redfish/v1/Systems",
+        "/redfish/v1/Systems/system",
+        "/redfish/v1/Systems/system/LogServices",
+        "/redfish/v1/Systems/system/LogServices/EventLog",
+    }
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Crawled /redfish/v1/: 5 urls read, 2 skipped: the schemas, the registries and the log entries"
+    )
+
+
+def test_crawl_of_a_part_skipped():
+    """A part of the tree skipped is read when it is the one asked for."""
+    entries = "/redfish/v1/Systems/system/LogServices/EventLog/Entries"
+    assert crawled(entries) == {entries, entries + "/1"}
+    assert crawled("/redfish/v1/JsonSchemas") == {"/redfish/v1/JsonSchemas", "/redfish/v1/JsonSchemas/Chassis"}
+
+
+def test_redfish_url():
+    """The urls of -u and -c are paths of the Redfish service: another value, like a placeholder left
+    in the command line, would be recorded with an empty answer, without anything to crawl."""
+    assert redfish_url("/redfish/v1/Chassis") == "/redfish/v1/Chassis"
+    with pytest.raises(argparse.ArgumentTypeError, match="'CRAWL' is not a Redfish url"):
+        redfish_url("CRAWL")
