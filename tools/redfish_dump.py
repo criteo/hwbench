@@ -62,12 +62,16 @@ IDENTIFYING_KEYS = {
     "host": re.compile(r"(hostname|servername|certcommonname|fqdn|dnsracname)$", re.IGNORECASE),
     "domain": re.compile(r"(domainname|racdomain|rootdomain)$", re.IGNORECASE),
     "asset": re.compile(r"assettag$", re.IGNORECASE),
+    # The part number of a chassis or of a board, like the one of the chassis of an AMD Kenya, identifies
+    # the build of the machine
+    "part": re.compile(r"partnumber$", re.IGNORECASE),
     "user": re.compile(r"username$", re.IGNORECASE),
     # A key can be numbered, like the 15 IPv6 addresses IPv6.1.Address1 to IPv6.1.Address15 of a Dell iDRAC,
     # or abbreviated, like the destinations of its SNMP traps SNMPTrapIPv4.1.DestIPv4Addr.
-    # The NTP, syslog, LDAP and domain controller servers are given by their address or their host name
+    # The NTP, syslog, LDAP and domain controller servers are given by their address or their host name,
+    # like the NTP servers an OpenBMC got from DHCP in NetworkSuppliedServers
     "address": re.compile(
-        r"(address|addresses|addr|gateway|nameservers|dns|ntp|ntpservers|server|domaincontroller)\d*$",
+        r"(address|addresses|addr|gateway|nameservers|dns|ntp|servers?|domaincontroller)\d*$",
         re.IGNORECASE,
     ),
 }
@@ -185,6 +189,7 @@ class Anonymizer:
             "host": f"host{n}",
             "domain": f"domain{n}.example.com",
             "asset": f"ASSET{n}",
+            "part": f"PART{n}",
             "user": f"user{n}",
             "ipv4": f"192.0.2.{n}",
             "ipv6": f"2001:db8::{n:x}",
@@ -293,12 +298,69 @@ def dump_services(bmc: BMC) -> None:
                     bmc.get_redfish_url(url, False)
 
 
-def dump_fixtures(bmc: BMC, extra_urls: list[str] | None = None) -> dict[str, object]:
+# The number of urls a crawl reads between two lines of progress
+CRAWL_PROGRESS = 10
+# The parts of the tree a crawl does not read, unless asked for, being long to read and telling nothing of the
+# machine: the hundreds of schemas and message registries, and the entries of the logs, like the event log
+CRAWL_SKIPPED = re.compile(r"/redfish/v1/(JsonSchemas|Registries)(/.*)?|.*/LogServices/[^/]+/Entries(/.*)?")
+
+
+def links(body) -> Iterator[str]:
+    """Yield the urls a Redfish answer links to, at any depth, without their fragment: the '#/Fans/0'
+    of the fans of a Thermal resource names a part of it, not another resource."""
+    if isinstance(body, dict):
+        for key, value in body.items():
+            if key == "@odata.id" and isinstance(value, str):
+                yield value.split("#")[0]
+            else:
+                yield from links(value)
+    elif isinstance(body, list):
+        for value in body:
+            yield from links(value)
+
+
+def crawl(bmc: BMC, root: str) -> None:
+    """Read <root>, then every resource it links to below it, recursively.
+
+    The links out of <root>, like the system a chassis belongs to, are not followed:
+    the crawl stays in the part of the tree it is asked for. Nor are the parts of
+    CRAWL_SKIPPED, unless <root> is in one of them.
+    """
+    below = root.rstrip("/") + "/"
+    # A crawl of a part of the tree skipped reads it all
+    skip = CRAWL_SKIPPED if not CRAWL_SKIPPED.fullmatch(root.rstrip("/")) else None
+    pending = [root]
+    seen = set()
+    skipped = set()
+    # A BMC answers about a request per second: the progress tells the crawl is not stuck
+    print(f"Crawling {root}, each url is read in turn: it can take minutes")
+    while pending:
+        url = pending.pop(0)
+        if url in seen:
+            continue
+        seen.add(url)
+        for link in links(bmc.get_redfish_url(url, False)):
+            # The urls are read as the BMC spells them, with or without their trailing slash
+            if not link.startswith(below) or link.rstrip("/") == root.rstrip("/") or link in seen:
+                continue
+            if skip and skip.fullmatch(link.rstrip("/")):
+                skipped.add(link)
+            else:
+                pending.append(link)
+        if len(seen) % CRAWL_PROGRESS == 0:
+            print(f"Crawling {root}: {len(seen)} urls read, {len(set(pending) - seen)} to read")
+    print(f"Crawled {root}: {len(seen)} urls read", end="")
+    print(f", {len(skipped)} skipped: the schemas, the registries and the log entries" if skipped else "")
+
+
+def dump_fixtures(
+    bmc: BMC, extra_urls: list[str] | None = None, crawled_urls: list[str] | None = None
+) -> dict[str, object]:
     """Return the fixtures of the BMC, by file name.
 
     redfish_tree holds the urls read by the BMC detection, by one monitoring iteration,
-    by the save of the BIOS and BMC configurations, by the getters, the SERVICES, and the
-    <extra_urls>, which hwbench does not read yet.
+    by the save of the BIOS and BMC configurations, by the getters, the SERVICES, the
+    <extra_urls>, which hwbench does not read yet, and the resources below the <crawled_urls>.
     """
     fixtures: dict[str, object] = {}
     with recording(bmc) as tree:
@@ -312,6 +374,8 @@ def dump_fixtures(bmc: BMC, extra_urls: list[str] | None = None) -> dict[str, ob
         dump_services(bmc)
         for url in extra_urls or []:
             bmc.get_redfish_url(url)
+        for url in crawled_urls or []:
+            crawl(bmc, url)
     fixtures["redfish_tree"] = tree
     return fixtures
 
@@ -348,7 +412,7 @@ def main():
         bmc = vendor.get_bmc()
         try:
             bmc.connect_redfish()
-            fixtures, anonymizer = anonymize(dump_fixtures(bmc, args.url))
+            fixtures, anonymizer = anonymize(dump_fixtures(bmc, args.url, args.crawl))
         except DeviceError as error:
             h.fatal(str(error))
 
@@ -364,6 +428,13 @@ def main():
     services = [service for service in SERVICES if isinstance(root, dict) and service in root]
     print(f"Services: {', '.join(services) if services else 'none'} of {', '.join(SERVICES)}")
     print("Check the files before committing them: an identifying value under an unknown key is not anonymized.")
+
+
+def redfish_url(value: str) -> str:
+    """The type of the urls of -u and -c: a path of the Redfish service, like /redfish/v1/Chassis."""
+    if not value.startswith("/redfish/"):
+        raise argparse.ArgumentTypeError(f"'{value}' is not a Redfish url, like /redfish/v1/Chassis")
+    return value
 
 
 def parse_options():
@@ -385,6 +456,17 @@ def parse_options():
         "--url",
         help="Also record this url, like /redfish/v1/Chassis/1/Power/PowerMeter/, to explore what hwbench does not read yet. Can be repeated.",
         action="append",
+        type=redfish_url,
+        metavar="URL",
+        default=[],
+    )
+    parser.add_argument(
+        "-c",
+        "--crawl",
+        help="Also record this url and every resource it links to below it, like /redfish/v1/Chassis, to explore what hwbench does not read yet. Can be repeated.",
+        action="append",
+        type=redfish_url,
+        metavar="URL",
         default=[],
     )
     return parser.parse_args()

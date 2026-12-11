@@ -87,6 +87,8 @@ class Monitoring:
         self.turbostat: Turbostat | None = None
         self.all_smi: AllSMIMonitoring | None = None
         self.cdu_monitoring = CDUMonitoring(self.vendor.get_cdus())
+        # Set to stop the monitoring of a benchmark interrupted, see abort()
+        self.__stop = Event()
         self.prepare()
 
     def __get_metrics(self) -> MonitoringData:
@@ -241,11 +243,22 @@ class Monitoring:
 
     def monitor(self, precision_s: int, frequency: int, duration_s: int):
         """Method to trigger asynchronous monitoring"""
+        self.__stop.clear()
         self.executor = ThreadWithReturnValue(
             target=self.__monitor,
             args=(precision_s, frequency, duration_s),
         )
         self.executor.start()
+
+    def abort(self):
+        """Stop the monitoring of a benchmark interrupted, like by a Ctrl-C, and its metrics are dropped.
+
+        The monitoring thread is waited for: left running, it would read the devices while hwbench exits."""
+        self.__stop.set()
+        executor = getattr(self, "executor", None)
+        if executor and executor.is_alive():
+            executor.join()
+        self.predown()
 
     def get_monitor_metrics(self) -> MonitoringData:
         """Returns the metrics from the latest monitoring."""
@@ -301,7 +314,7 @@ class Monitoring:
         # The threads reading the devices, one per device, for the whole run
         with ThreadPoolExecutor(max_workers=self.__devices_count(), thread_name_prefix="monitoring") as devices:
             # monitor_loop
-            while True:
+            while not self.__stop.is_set():
                 start_time_loop_ns = time.monotonic_ns()
 
                 # Trigger turbostat sample collection at the start of the monitoring loop
@@ -355,9 +368,9 @@ class Monitoring:
                     # We can stop the monitoring, no more measures will be done
                     break
 
-                if sleep_time > 0:
-                    # The iteration is on time, let's sleep until the next one
-                    time.sleep(sleep_time)
+                # The iteration is on time, let's sleep until the next one, unless the monitoring is aborted
+                if sleep_time > 0 and self.__stop.wait(sleep_time):
+                    break
 
                 loops_done = loops_done + 1
 

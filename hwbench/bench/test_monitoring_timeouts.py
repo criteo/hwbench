@@ -7,6 +7,27 @@ from hwbench.bench.monitoring import Monitoring
 from hwbench.bench.monitoring_structs import MonitoringData
 
 
+class FakeStop:
+    """The stop event of a Monitoring never set, whose wait() moves the fake clock <now> instead of sleeping."""
+
+    def __init__(self, now: list[float]):
+        self.now = now
+
+    def is_set(self) -> bool:
+        return False
+
+    def wait(self, duration: float) -> bool:
+        self.now[0] += duration
+        return False
+
+
+def fake_clock(monkeypatch, monitor: Monitoring) -> None:
+    """Run the monitoring loop of <monitor> on a fake clock: its iterations do not wait."""
+    now = [0.0]
+    monkeypatch.setattr("hwbench.bench.monitoring.time.monotonic_ns", lambda: int(now[0] * 1e9))
+    monitor._Monitoring__stop = FakeStop(now)  # type: ignore[attr-defined]
+
+
 class FakeDevice:
     """A device not answering in time on the iterations listed in <timeouts>."""
 
@@ -32,9 +53,7 @@ def test_timeouts_per_iteration(monkeypatch):
     monitor.vendor = SimpleNamespace(get_bmc=lambda: bmc, get_pdus=lambda: pdus, get_cdus=lambda: [])
     monitor.turbostat = monitor.all_smi = None
     monitor.cdu_monitoring = CDUMonitoring([])
-    now = [0.0]
-    monkeypatch.setattr("hwbench.bench.monitoring.time.monotonic_ns", lambda: int(now[0] * 1e9))
-    monkeypatch.setattr("hwbench.bench.monitoring.time.sleep", lambda duration: now.__setitem__(0, now[0] + duration))
+    fake_clock(monkeypatch, monitor)
     monkeypatch.setattr(monitor, "_Monitoring__get_metrics", lambda: monitor.metrics)
     data = monitor._Monitoring__monitor(2, 5, 20)  # type: ignore[attr-defined]
     bmc_timeouts = data.contexts.Monitor.BMC["Timeouts"]

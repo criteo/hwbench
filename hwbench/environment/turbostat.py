@@ -392,6 +392,8 @@ class Turbostat(MonitoringDevice):
             stdin=subprocess.PIPE,
             env=english_env,
             bufsize=0,  # Unbuffered
+            # Not sent the Ctrl-C of the terminal: stopped by stop_background(), once the monitoring is aborted
+            start_new_session=True,
         )
 
         # Start a thread to monitor stderr for warnings/errors

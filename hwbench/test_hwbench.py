@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from hwbench.environment.environment_file import Location
-from hwbench.hwbench import format_output, parse_options
+from hwbench.hwbench import INTERRUPTED_STATUS, format_output, main, parse_options
 
 
 def output(context: str | None, location: Location | None = None) -> dict:
@@ -58,3 +58,11 @@ def test_replaced_monitoring_config_option(option, capsys):
     with patch("sys.argv", ["hwbench", "-j", "jobs.conf", option, "monitoring.cfg"]), pytest.raises(SystemExit):
         parse_options()
     assert f"{option} is replaced by -e/--environment" in capsys.readouterr().err
+
+
+def test_interrupted(capsys):
+    """A Ctrl-C stops hwbench with a message, not a traceback, and the exit status of a SIGINT."""
+    with patch("hwbench.hwbench.run_hwbench", side_effect=KeyboardInterrupt), pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == INTERRUPTED_STATUS
+    assert capsys.readouterr().err == "\nhwbench: interrupted, results.json is not written\n"

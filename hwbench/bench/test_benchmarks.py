@@ -1,10 +1,12 @@
 import dataclasses
 import pathlib
 from functools import reduce
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
+from hwbench.bench.benchmark import ExternalBench
 from hwbench.bench.monitoring_structs import MonitoringContextKeys
 
 from . import test_benchmarks_common as tbc
@@ -117,3 +119,27 @@ class TestParse(tbc.TestCommon):
                 self.parse_jobs_config()
             # This jobs_config file doesn't need monitoring
             assert self.benches.need_monitoring() is False
+
+
+class InterruptedBench(ExternalBench):
+    """A benchmark whose command is never run: External.run() is patched."""
+
+    name = "interrupted"
+    parse_cmd = parse_version = run_cmd = run_cmd_version = None  # type: ignore[assignment]
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, RuntimeError])
+def test_benchmark_interrupted(interruption):
+    """The monitoring of a benchmark interrupted, like by a Ctrl-C, or failing, is aborted."""
+    monitoring = MagicMock()
+    bench = InterruptedBench.__new__(InterruptedBench)
+    bench.monitoring = True
+    bench.skip = False
+    bench.parameters = SimpleNamespace(get_monitoring=lambda: monitoring)
+    with (
+        patch.object(ExternalBench, "pre_run"),
+        patch("hwbench.utils.external.External.run", side_effect=interruption),
+        pytest.raises(interruption),
+    ):
+        bench.run()
+    monitoring.abort.assert_called_once_with()

@@ -11,6 +11,7 @@ import pytest
 from hwbench.bench.cdu_monitoring import CDUMonitoring
 from hwbench.bench.monitoring import Monitoring
 from hwbench.bench.monitoring_structs import CDU_FAMILY, CDUMetric, CDUSample, MonitoringData, MonitorMetric
+from hwbench.bench.test_monitoring_timeouts import fake_clock
 from hwbench.environment.vendors.cdu import CDU, CDUProtocol
 from hwbench.environment.vendors.monitoring_device import MonitoringDevice
 
@@ -103,9 +104,7 @@ def test_cdu_and_host_compact_in_same_loop(monkeypatch):
     monitor.cdu_monitoring = CDUMonitoring([cdu])
     monitor.vendor = SimpleNamespace(get_cdus=lambda: [cdu], get_pdus=lambda: [])
     monitor.turbostat = monitor.all_smi = None
-    now = [0.0]
-    monkeypatch.setattr("hwbench.bench.monitoring.time.monotonic_ns", lambda: int(now[0] * 1e9))
-    monkeypatch.setattr("hwbench.bench.monitoring.time.sleep", lambda duration: now.__setitem__(0, now[0] + duration))
+    fake_clock(monkeypatch, monitor)
     monkeypatch.setattr(monitor, "_Monitoring__monitor_bmc", lambda: None)
     monkeypatch.setattr(monitor, "_Monitoring__get_metrics", lambda: monitor.metrics)
     data = monitor._Monitoring__monitor(2, 5, 30)

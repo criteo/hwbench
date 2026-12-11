@@ -9,6 +9,7 @@ import os
 import pathlib
 import platform
 import shutil
+import sys
 import tempfile
 import time
 
@@ -25,8 +26,20 @@ from .utils import helpers as h
 from .utils.archive import RESULTS_FILE, create_output_archive
 from .utils.hwlogging import init_logging
 
+# The exit status of a program stopped by a SIGINT, like by a Ctrl-C: 128 + SIGINT
+INTERRUPTED_STATUS = 130
+
 
 def main():
+    try:
+        return run_hwbench()
+    except KeyboardInterrupt:
+        # The benchmark running and its monitoring are already stopped, see Benchmark.run()
+        print("\nhwbench: interrupted, results.json is not written", file=sys.stderr)
+        sys.exit(INTERRUPTED_STATUS)
+
+
+def run_hwbench():
     # Let's ensure no one is running below the expected python release
     min_python_release = "3.9"
     if Version(platform.python_version()) < Version(min_python_release):
@@ -79,14 +92,18 @@ def main():
     if location:
         print(f"Startup: Location: {location.line()}")
 
-    hwbench_config.set_hardware(hw)
-    benches.set_hardware(hw)
-    benches.parse_jobs_config()
+    try:
+        hwbench_config.set_hardware(hw)
+        benches.set_hardware(hw)
+        benches.parse_jobs_config()
 
-    results = benches.run()
-    benches.dump()
+        results = benches.run()
+        benches.dump()
 
-    out = format_output(env.dump(), hw.dump(), results, benches.jobs_config, args.context, location)
+        out = format_output(env.dump(), hw.dump(), results, benches.jobs_config, args.context, location)
+    finally:
+        # Also on a Ctrl-C or a failure, the Redfish sessions are not left open on the BMC and the PDUs
+        hw.get_vendor().disconnect()
 
     write_output(out_dir, out)
 

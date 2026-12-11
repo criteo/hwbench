@@ -330,6 +330,8 @@ class AllSMIMonitoring(MonitoringDevice):
                     stderr=stderr,
                     env=english_env(),
                     stdin=subprocess.DEVNULL,
+                    # Not sent the Ctrl-C of the terminal: stopped by stop(), once the monitoring is aborted
+                    start_new_session=True,
                 )
         except OSError as e:
             print(f"Monitoring/{BINARY}: cannot start the exporter: {e}")

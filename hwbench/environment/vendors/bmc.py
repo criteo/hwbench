@@ -302,7 +302,8 @@ class BMC(RedfishDevice, External):
         """Return the BIOS resource of every system, by url."""
         bios = {}
         for system_url in self._get_systems():
-            system = self.get_redfish_url(system_url) or {}
+            # A system listed may not exist, like /redfish/v1/Systems/Device of an AMD Kenya: it has no BIOS
+            system = self.get_redfish_url(system_url, False) or {}
             bios_url = system.get("Bios", {}).get("@odata.id")
             if bios_url:
                 bios[bios_url] = self.get_redfish_url(bios_url)

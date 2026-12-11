@@ -124,6 +124,17 @@ class Vendor(ABC):
         """Save the BMC configuration, read through Redfish, in bmc-config.json."""
         self.save_redfish_config("bmc-config.json", BMC.get_bmc_config)
 
+    def disconnect(self):
+        """Close the Redfish sessions of the BMC and of the PDUs, before hwbench exits.
+
+        Left to the garbage collector, they are closed while Python exits, when the logout fails:
+        "Cannot logout from redfish monitoring device", the session staying open on the device.
+        """
+        if self.bmc:
+            self.bmc.disconnect_redfish()
+        for pdu in self.pdus:
+            pdu.disconnect_redfish()
+
     def get_pdus(self) -> list[PDU]:
         """Return a list of PDUs object"""
         return self.pdus
