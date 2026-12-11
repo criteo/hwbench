@@ -419,3 +419,16 @@ def test_redfish_url():
     assert redfish_url("/redfish/v1/Chassis") == "/redfish/v1/Chassis"
     with pytest.raises(argparse.ArgumentTypeError, match="'CRAWL' is not a Redfish url"):
         redfish_url("CRAWL")
+
+
+def test_part_numbers():
+    """The part number of a chassis or of a board identifies the build of the machine."""
+    tree = {
+        "/redfish/v1/Chassis/Chassis": {"PartNumber": "0123456789-A000", "Model": "Kenya SP7 19in 1P Server"},
+        "/redfish/v1/Chassis/HPM": {"PartNumber": "AB12C34567"},
+    }
+    anonymized, _ = anonymize({"redfish_tree": tree})
+    assert anonymized["redfish_tree"] == {
+        "/redfish/v1/Chassis/Chassis": {"PartNumber": "PART1", "Model": "Kenya SP7 19in 1P Server"},
+        "/redfish/v1/Chassis/HPM": {"PartNumber": "PART2"},
+    }

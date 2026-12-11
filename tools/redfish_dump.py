@@ -62,6 +62,9 @@ IDENTIFYING_KEYS = {
     "host": re.compile(r"(hostname|servername|certcommonname|fqdn|dnsracname)$", re.IGNORECASE),
     "domain": re.compile(r"(domainname|racdomain|rootdomain)$", re.IGNORECASE),
     "asset": re.compile(r"assettag$", re.IGNORECASE),
+    # The part number of a chassis or of a board, like the one of the chassis of an AMD Kenya, identifies
+    # the build of the machine
+    "part": re.compile(r"partnumber$", re.IGNORECASE),
     "user": re.compile(r"username$", re.IGNORECASE),
     # A key can be numbered, like the 15 IPv6 addresses IPv6.1.Address1 to IPv6.1.Address15 of a Dell iDRAC,
     # or abbreviated, like the destinations of its SNMP traps SNMPTrapIPv4.1.DestIPv4Addr.
@@ -186,6 +189,7 @@ class Anonymizer:
             "host": f"host{n}",
             "domain": f"domain{n}.example.com",
             "asset": f"ASSET{n}",
+            "part": f"PART{n}",
             "user": f"user{n}",
             "ipv4": f"192.0.2.{n}",
             "ipv6": f"2001:db8::{n:x}",
